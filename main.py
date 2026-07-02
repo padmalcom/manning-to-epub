@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Manning Livebook → EPUB converter
+Manning Livebook to EPUB converter
 ──────────────────────────────────
 Uses Playwright to log in (handling the JS-rendered SPA), then crawls every
 chapter by clicking the "Next chapter" button until there are none left.
@@ -18,10 +18,6 @@ Usage:
 
     # Watch the browser to debug login:
     python manning_to_epub.py --email ... --password ... --no-headless
-
-    # If auto-login keeps failing, log in manually then pass cookies:
-    python manning_to_epub.py --cookies cookies.json --output book.epub
-    (export cookies.json with the companion export_cookies.py script)
 """
 
 import argparse
@@ -39,7 +35,6 @@ from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 
 BASE = "https://livebook.manning.com"
-START_URL = f"{BASE}/book/build-a-large-language-model-from-scratch/title"
 
 
 # ── login ─────────────────────────────────────────────────────────────────────
@@ -87,7 +82,6 @@ def login(page, email: str, password: str) -> None:
         raise RuntimeError(
             "Could not find username/email input on the CAS login page.\n"
             "Debug files saved: login_debug_screenshot.png + login_debug_page.html\n"
-            "Or use export_cookies.py to log in manually and bypass this."
         )
 
     print(f"   Found username field: {email_sel}")
@@ -138,7 +132,7 @@ def login(page, email: str, password: str) -> None:
     try:
         page.wait_for_url(
             re.compile(r"livebook\.manning\.com"),
-            timeout=30_000,
+            timeout=60_000,
         )
         print("✅  Logged in – now on livebook.manning.com")
     except PWTimeout:
@@ -148,7 +142,7 @@ def login(page, email: str, password: str) -> None:
             raise RuntimeError(
                 "Still on CAS login page after submit.\n"
                 "Likely cause: wrong email/password.\n"
-                "Check login_failed_screenshot.png or run export_cookies.py."
+                "Check login_failed_screenshot.png."
             )
         # Landed somewhere else but not livebook – navigate there manually
         print(f"   Redirect landed on {current}, navigating to livebook …")
@@ -158,16 +152,6 @@ def login(page, email: str, password: str) -> None:
             raise RuntimeError(
                 f"Could not reach livebook after login. Current URL: {page.url}"
             )
-
-
-def login_with_cookies(page, cookies_path: str) -> None:
-    """Restore a previously saved authenticated session from a JSON file."""
-    print(f"🍪  Loading cookies from {cookies_path} …")
-    with open(cookies_path) as f:
-        cookies = json.load(f)
-    page.context.add_cookies(cookies)
-    print("✅  Cookies loaded.")
-
 
 def _find_selector(page, selectors: list[str]) -> str | None:
     """Return the first selector that matches a visible element, or None."""
@@ -194,7 +178,7 @@ def _dump_page_debug(page, prefix: str) -> None:
 
 # ── content extraction ────────────────────────────────────────────────────────
 
-def wait_for_content(page, timeout: int = 30_000) -> None:
+def wait_for_content(page, timeout: int = 60_000) -> None:
     """Wait until the book markup container has rendered, then scroll to
     trigger lazy-loaded images."""
     page.wait_for_selector("#book-markup-container", timeout=timeout)
@@ -433,7 +417,6 @@ def crawl(
     start_url: str,
     email: str | None,
     password: str | None,
-    cookies_path: str | None,
     output: str,
     headless: bool = True,
     max_chapters: int = 0,
@@ -454,12 +437,10 @@ def crawl(
         page = context.new_page()
 
         # ── authenticate ─────────────────────────────────────────────────
-        if cookies_path:
-            login_with_cookies(page, cookies_path)
-        elif email and password:
+        if email and password:
             login(page, email, password)
         else:
-            raise ValueError("Provide --email/--password or --cookies.")
+            raise ValueError("Provide --email/--password.")
 
         # ── first chapter ─────────────────────────────────────────────────
         print(f"\n📖  Opening: {start_url}")
@@ -495,16 +476,6 @@ def crawl(
             wait_for_content(page)
             current_url = page.url
 
-        # ── save cookies for future runs ──────────────────────────────────
-        try:
-            saved_cookies = context.cookies()
-            with open("session_cookies.json", "w") as f:
-                json.dump(saved_cookies, f, indent=2)
-            print("\n💾  Session cookies saved to session_cookies.json")
-            print("    (reuse with --cookies session_cookies.json next time)")
-        except Exception:
-            pass
-
         browser.close()
 
     if not chapters:
@@ -525,12 +496,8 @@ def main():
     )
     ap.add_argument("--email",    help="Manning account e-mail.")
     ap.add_argument("--password", help="Manning account password.")
-    ap.add_argument("--cookies",  metavar="FILE",
-                    help="JSON cookie file from a previous run (skips login).")
-    ap.add_argument("--start-url", default=START_URL,
-                    help="URL of the title page or first chapter.")
-    ap.add_argument("--output", default="manning_book.epub",
-                    help="Output EPUB filename.")
+    ap.add_argument("--start-url", help="URL of the title page or first chapter.")
+    ap.add_argument("--output", default="manning_book.epub", help="Output EPUB filename.")
     ap.add_argument("--no-headless", action="store_true",
                     help="Show the browser window.")
     ap.add_argument("--max-chapters", type=int, default=0,
@@ -539,14 +506,16 @@ def main():
                     help="Seconds between page loads.")
     args = ap.parse_args()
 
-    if not args.cookies and not (args.email and args.password):
-        ap.error("Provide --email + --password, or --cookies <file>.")
+    if not (args.email and args.password):
+        ap.error("Provide --email + --password.")
+        
+    if not (args.start_url):
+        ap.error("Provide start url to first chapter.")
 
     crawl(
         start_url=args.start_url,
         email=args.email,
         password=args.password,
-        cookies_path=args.cookies,
         output=args.output,
         headless=not args.no_headless,
         max_chapters=args.max_chapters,
