@@ -58,7 +58,7 @@ def login(page, email: str, password: str) -> None:
         "?service=https%3A%2F%2Fwww.manning.com%2Flogin%2Fcas"
     )
 
-    page.goto(CAS_URL, wait_until="networkidle")
+    page.goto(CAS_URL, wait_until="domcontentloaded")
     page.wait_for_timeout(2_000)
     print(f"   Landed on: {page.url}")
 
@@ -146,7 +146,7 @@ def login(page, email: str, password: str) -> None:
             )
         # Landed somewhere else but not livebook – navigate there manually
         print(f"   Redirect landed on {current}, navigating to livebook …")
-        page.goto(f"{BASE}/", wait_until="networkidle")
+        page.goto(f"{BASE}/", wait_until="domcontentloaded")
         page.wait_for_timeout(2_000)
         if "livebook.manning.com" not in page.url:
             raise RuntimeError(
@@ -444,7 +444,7 @@ def crawl(
 
         # ── first chapter ─────────────────────────────────────────────────
         print(f"\n📖  Opening: {start_url}")
-        page.goto(start_url, wait_until="networkidle")
+        page.goto(start_url, wait_until="domcontentloaded")
         wait_for_content(page)
         current_url = page.url
 
@@ -472,7 +472,7 @@ def crawl(
 
             print(f"   → {next_url}")
             time.sleep(delay)
-            page.goto(next_url, wait_until="networkidle")
+            page.goto(next_url, wait_until="domcontentloaded")
             wait_for_content(page)
             current_url = page.url
 
